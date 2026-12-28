@@ -1,0 +1,284 @@
+// Dhaba Express Online: the web page. READY: you do not need to change this file.
+// It only talks to YOUR API with fetch(). Read it to see how a frontend uses an API.
+
+const $ = (id) => document.getElementById(id);
+let token = null;
+let me = null;
+let menu = [];
+const knownDishes = new Map();
+const cart = new Map(); // dish_id -> quantity
+const watching = new Set();
+const streams = new Map();
+
+// ---------- Talking to the API ----------
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(options.json);
+  }
+  const response = await fetch(path, { ...options, headers });
+  const data = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
+  if (!response.ok) throw new Error(errorText(response.status, data));
+  return data;
+}
+
+function errorText(status, data) {
+  if (status === 401 && token) { logout(); return "Please log in again"; }
+  const detail = data?.detail;
+  if (Array.isArray(detail)) {   // 422 from Pydantic: a list of problems
+    return detail.map((d) => `${d.loc.slice(1).join(".")}: ${d.msg}`).join(" · ");
+  }
+  return detail || `Error ${status}`;
+}
+
+function say(text, kind = "ok") {
+  $("message").textContent = text;
+  $("message").className = kind;
+  $("message").setAttribute("role", kind === "error" ? "alert" : "status");
+}
+
+function busy(button, active, label) {
+  if (!button) return;
+  if (active) button.dataset.label = button.textContent;
+  button.disabled = active;
+  button.textContent = active ? label : button.dataset.label;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);  // text stays text: no HTML injection
+  return node;
+}
+
+// ---------- Log in, register, log out ----------
+
+async function login(username, password) {
+  const form = new URLSearchParams({ username, password });  // OAuth2 wants form data
+  const data = await api("/auth/token", { method: "POST", body: form });
+  token = data.access_token;
+  $("login-form").reset();
+  await start();
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const f = event.target;
+  const button = f.querySelector('button[type="submit"]');
+  busy(button, true, "Logging in…");
+  try { await login(f.username.value, f.password.value); say("Welcome back!"); }
+  catch (error) { say(error.message, "error"); }
+  finally { busy(button, false); }
+});
+
+$("register-btn").addEventListener("click", async () => {
+  const f = $("login-form");
+  const button = $("register-btn");
+  busy(button, true, "Registering…");
+  try {
+    await api("/auth/register", { method: "POST", json: { username: f.username.value, password: f.password.value } });
+    await login(f.username.value, f.password.value);
+    say("Account created. Welcome!");
+  } catch (error) { say(error.message, "error"); }
+  finally { busy(button, false); }
+});
+
+function logout() {
+  token = null; me = null;
+  $("login-form").reset();
+  for (const controller of streams.values()) controller.abort();
+  streams.clear(); watching.clear();
+  cart.clear(); knownDishes.clear(); menu = [];
+  say("");
+  show();
+}
+
+// ---------- Screens ----------
+
+function show() {
+  $("login-box").hidden = !!me;
+  $("shop").hidden = !me || me.role !== "customer";
+  $("staff").hidden = !me || me.role !== "staff";
+  $("who").replaceChildren();
+  if (me) {
+    $("who").append(el("span", {}, `${me.username} (${me.role})`), el("button", { onclick: logout }, "Log out"));
+  }
+}
+
+async function start() {
+  me = await api("/auth/me");
+  show();
+  if (me.role === "staff") { await loadReport(); }
+  else { await loadMenu(); await loadOrders(); }
+}
+
+// ---------- Customer: menu, cart, orders ----------
+
+async function loadMenu() {
+  $("menu").textContent = "Loading menu…";
+  const filters = new FormData($("menu-filters"));
+  const params = new URLSearchParams();
+  for (const [key, value] of filters) if (value) params.set(key, value);
+  menu = await api(`/menu${params.size ? `?${params}` : ""}`);
+  for (const dish of menu) knownDishes.set(dish.id, dish);
+  $("menu").replaceChildren(...menu.map((dish) => el("div", { class: "dish" },
+    el("span", { class: "name" }, dish.name),
+    el("span", {}, `Rs ${dish.price} `, dish.spicy ? el("span", { class: "tag spicy" }, "spicy") : ""),
+    el("button", { class: "small", "aria-label": `Add ${dish.name} to cart`, onclick: () => addToCart(dish.id) }, "Add"),
+  )));
+  drawCart();
+  if (!menu.length) $("menu").textContent = "No dishes match these filters.";
+}
+
+$("menu-filters").addEventListener("submit", (event) => {
+  event.preventDefault();
+  loadMenu().catch((error) => say(error.message, "error"));
+});
+
+function addToCart(dishId) {
+  cart.set(dishId, Math.min((cart.get(dishId) || 0) + 1, 20));
+  drawCart();
+}
+
+function drawCart() {
+  let total = 0;
+  const rows = [];
+  for (const [dishId, quantity] of cart) {
+    const dish = knownDishes.get(dishId);
+    if (!dish) continue;
+    total += dish.price * quantity;
+    rows.push(el("li", {},
+      el("span", {}, `${quantity} x ${dish.name}`),
+      el("span", { class: "row" },
+        el("button", { class: "small ghost", "aria-label": `Decrease ${dish.name} quantity`, onclick: () => { if (quantity === 1) cart.delete(dishId); else cart.set(dishId, quantity - 1); drawCart(); } }, "−"),
+        el("button", { class: "small ghost", "aria-label": `Remove ${dish.name} from cart`, onclick: () => { cart.delete(dishId); drawCart(); } }, "Remove")),
+    ));
+  }
+  $("cart").replaceChildren(...(rows.length ? rows : [el("li", {}, "Nothing yet. Add dishes from the menu.")]));
+  $("cart-total").textContent = total;  // only a preview: the API calculates the real total
+}
+
+$("order-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  busy(button, true, "Placing…");
+  const items = [...cart].map(([dish_id, quantity]) => ({ dish_id, quantity }));
+  const note = event.target.note.value.trim();
+  try {
+    const order = await api("/orders", {
+      method: "POST",
+      json: { items, address: event.target.address.value, note: note || null },
+    });
+    cart.clear(); drawCart();
+    say(`Order ${order.id} placed: Rs ${order.total}. Watch it below.`);
+    await loadOrders();
+    watch(order.id);
+  } catch (error) { say(error.message, "error"); }
+  finally { busy(button, false); }
+});
+
+async function loadOrders() {
+  $("orders").textContent = "Loading orders…";
+  const params = new URLSearchParams({ limit: "20" });
+  if ($("order-status").value) params.set("status", $("order-status").value);
+  const orders = await api(`/orders?${params}`);
+  $("orders").replaceChildren(...orders.map(drawOrder));
+  if (!orders.length) $("orders").append(el("li", {}, "No orders to show."));
+  orders.filter((o) => !["delivered", "failed", "cancelled"].includes(o.status)).forEach((o) => watch(o.id));
+}
+
+function drawOrder(order) {
+  const items = order.items.map((i) => `${i.quantity} x ${i.dish_name}`).join(", ");
+  const cancel = el("button", { class: "small ghost", "aria-label": `Cancel order ${order.id}`, onclick: () => cancelOrder(order.id) }, "Cancel");
+  cancel.hidden = order.status !== "placed";
+  return el("li", { id: `order-${order.id}` },
+    el("div", { class: "row between" },
+      el("b", {}, `Order ${order.id} · Rs ${order.total}`),
+      el("span", { class: `status ${order.status}` }, order.status)),
+    el("div", {}, items),
+    el("div", { class: "hint minutes" }, order.delivery_minutes ? `Delivery in about ${order.delivery_minutes} minutes` : ""),
+    cancel,
+  );
+}
+
+$("refresh-btn").addEventListener("click", () => loadOrders().catch((e) => say(e.message, "error")));
+$("order-status").addEventListener("change", () => loadOrders().catch((e) => say(e.message, "error")));
+
+async function cancelOrder(orderId) {
+  try { await api(`/orders/${orderId}/cancel`, { method: "POST" }); say(`Order ${orderId} cancelled`); await loadOrders(); }
+  catch (error) { say(error.message, "error"); }
+}
+
+// ---------- Live status with Server-Sent Events ----------
+// The browser's EventSource cannot send our token, so we read the stream with fetch().
+
+async function watch(orderId) {
+  if (watching.has(orderId)) return;
+  watching.add(orderId);
+  const controller = new AbortController();
+  streams.set(orderId, controller);
+  try {
+    const response = await fetch(`/orders/${orderId}/events`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    if (!response.ok) throw new Error(errorText(response.status, await response.json()));
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value.replaceAll("\r", "");
+      const messages = buffer.split("\n\n");
+      buffer = messages.pop();          // the last part may be unfinished
+      for (const message of messages) {
+        const data = message.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+        if (data) showStatus(JSON.parse(data));
+      }
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") say(`Live status disconnected: ${error.message}. Refresh orders to reconnect.`, "error");
+  } finally { watching.delete(orderId); streams.delete(orderId); }
+}
+
+function showStatus(event) {
+  const row = $(`order-${event.order_id}`);
+  if (!row) return;
+  const badge = row.querySelector(".status");
+  badge.textContent = event.status;
+  badge.className = `status ${event.status}`;
+  row.querySelector("button").hidden = event.status !== "placed";
+  if (event.delivery_minutes) row.querySelector(".minutes").textContent = `Delivery in about ${event.delivery_minutes} minutes`;
+}
+
+// ---------- Staff: kitchen and report ----------
+
+$("cook-btn").addEventListener("click", async () => {
+  const button = $("cook-btn");
+  busy(button, true, "Starting…");
+  try {
+    const result = await api("/kitchen/cook", { method: "POST" });
+    $("cook-result").textContent = `${result.waiting} ${result.waiting === 1 ? "order" : "orders"} went to the kitchen`;
+    await loadReport();
+  } catch (error) { say(error.message, "error"); }
+  finally { busy(button, false); }
+});
+
+$("report-btn").addEventListener("click", () => loadReport().catch((e) => say(e.message, "error")));
+
+async function loadReport() {
+  $("report").textContent = "Loading report…";
+  const r = await api("/reports/sales");
+  const statuses = Object.entries(r.by_status).map(([s, n]) => `${s}: ${n}`).join(", ") || "none";
+  $("report").replaceChildren(el("div", { class: "report" },
+    el("div", {}, "Orders", el("b", {}, String(r.orders))),
+    el("div", {}, "Revenue", el("b", {}, `Rs ${r.revenue}`)),
+    el("div", {}, "Best seller", el("b", {}, r.best_seller || "none")),
+  ), el("p", { class: "hint" }, `By status: ${statuses}`));
+}
+
+// ---------- Start ----------
+show();
