@@ -4,10 +4,11 @@ Docs: https://fastapi.tiangolo.com/advanced/settings/
 """
 
 from functools import lru_cache
+import os
 from typing import Annotated
 
 from fastapi import Depends
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,15 @@ class Settings(BaseSettings):
     # Two examples. pydantic-settings reads APP_NAME and DATABASE_URL from .env
     app_name: str = "Dhaba Express Online"
     database_url: str = "sqlite:///./db/dhaba.db"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_postgres_url(cls, value):
+        if isinstance(value, str):
+            for prefix in ("postgres://", "postgresql://"):
+                if value.startswith(prefix):
+                    return "postgresql+psycopg://" + value[len(prefix):]
+        return value
 
     secret_key: str = Field(min_length=32)
     algorithm: str = "HS256"
@@ -33,6 +43,17 @@ class Settings(BaseSettings):
     city_lon: float = 67.01
     poll_seconds: float = Field(default=0.5, gt=0)
     events_max_seconds: float = Field(default=300, gt=0)
+
+    @model_validator(mode="after")
+    def validate_hosted_settings(self):
+        if os.environ.get("VERCEL") == "1":
+            if not self.database_url.startswith("postgresql+psycopg://"):
+                raise ValueError("Vercel requires a persistent PostgreSQL database")
+            if self.events_max_seconds > 45:
+                raise ValueError("Vercel EVENTS_MAX_SECONDS must be 45 or less")
+            if self.secret_key.startswith("change-me") or self.staff_password == "change-me-please":
+                raise ValueError("Replace demo placeholder credentials")
+        return self
 
 
 

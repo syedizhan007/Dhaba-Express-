@@ -12,12 +12,12 @@ from weakref import WeakKeyDictionary
 
 import httpx2
 from sqlalchemy import update
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.config import get_settings
 from app.database import engine
 from app.errors import PaymentFailed
-from app.models import Order
+from app.models import Order, OrderEvent
 from app.services import delivery_minutes, take_payment
 from app.status_updates import publish
 
@@ -42,12 +42,15 @@ def claim_waiting_orders() -> list[tuple[int, int]]:
     change together, pressing "cook" twice never pays an order twice.
     """
     with Session(engine) as session:
-        rows = session.execute(
-            update(Order)
-            .where(Order.status == "placed")
-            .values(status="paying")
-            .returning(Order.id, Order.total)
-        ).all()
+        statement = update(Order).where(Order.status == "placed")
+        if engine.dialect.name == "postgresql":
+            # Keep the hosted demo batch within the function's duration budget.
+            # Remaining orders can be claimed by the next staff click.
+            batch = select(Order.id).where(Order.status == "placed").order_by(Order.id).limit(8)
+            statement = statement.where(Order.id.in_(batch))
+        rows = session.execute(statement.values(status="paying")
+                               .returning(Order.id, Order.total)).all()
+        session.add_all(OrderEvent(order_id=row.id, status="paying") for row in rows)
         session.commit()
     claimed = sorted((row.id, row.total) for row in rows)
     for order_id, _ in claimed:
@@ -63,6 +66,7 @@ def set_status(order_id: int, status: str, minutes: int | None = None) -> None:
         if minutes is not None:
             order.delivery_minutes = minutes
         session.add(order)
+        session.add(OrderEvent(order_id=order_id, status=status, delivery_minutes=order.delivery_minutes))
         session.commit()
     log.info("Order %d: %s", order_id, status)
     publish(order_id, status, minutes)

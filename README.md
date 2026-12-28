@@ -24,7 +24,7 @@ A full-stack restaurant ordering and kitchen management system built for the **F
 |---|---|
 | API | Python 3.12+, FastAPI, Uvicorn |
 | Validation and settings | Pydantic v2, pydantic-settings |
-| Persistence | SQLModel, SQLite |
+| Persistence | SQLModel, SQLite (local) or PostgreSQL (hosted) |
 | Authentication | pwdlib Argon2, PyJWT, OAuth2 bearer tokens |
 | Background work | FastAPI BackgroundTasks, `asyncio.TaskGroup`, shared semaphore |
 | External HTTP and live updates | `httpx2` async client, Open-Meteo, SSE |
@@ -38,13 +38,13 @@ flowchart LR
     Browser[Customer and staff browser] -->|JSON + Bearer JWT| API[FastAPI routers]
     API --> Auth[Auth and ownership dependencies]
     API --> Services[Order and report logic]
-    Auth --> DB[(SQLite via SQLModel)]
+    Auth --> DB[(SQLite or PostgreSQL via SQLModel)]
     Services --> DB
     API -->|202 Accepted| Kitchen[Background kitchen]
     Kitchen --> Payment[Simulated payment]
     Kitchen --> Weather[Shared async weather client]
     Kitchen -->|Committed transitions| DB
-    Kitchen --> Journal[Process-local status journal]
+    Kitchen --> Journal[Committed SQL status journal]
     Journal -->|Authenticated SSE| Browser
 ```
 
@@ -119,6 +119,30 @@ Use invented names and addresses for demonstrations. `.env`, `db/`, logs, caches
 
 Settings also support `WEATHER_URL`, `POLL_SECONDS`, and `EVENTS_MAX_SECONDS`; see `app/config.py`. Production deployments must provide their own secrets through environment settings.
 
+## Vercel deployment preparation
+
+The application has a native FastAPI entrypoint in `app/main.py` and Vercel
+configuration in `vercel.json`. Use a dedicated PostgreSQL database for the
+portfolio demo (a new Supabase project, session-mode pooler with TLS, or equivalent).
+Do not point it at a database used by another application.
+
+Set these server-side environment variables in Vercel, without committing values:
+`DATABASE_URL` (PostgreSQL connection string, SSL required), `SECRET_KEY`
+(random 64-character secret), `STAFF_USERNAME`, `STAFF_PASSWORD` (unique strong
+password), `EVENTS_MAX_SECONDS=40`. The database role must own the new tables.
+The app enables row-level security on its PostgreSQL tables; its trusted database
+role is the only intended data path. Never publish database credentials, staff
+credentials, or real customer data. Local SQLite remains the default.
+
+Hosted PostgreSQL claims at most eight orders per kitchen click to bound demo
+execution time. Staff can click again for remaining orders.
+
+The live deployment is not verified until database connection, login, order
+placement, staff processing, SSE and reporting have been tested in the hosted
+environment. This course implementation still uses process-local BackgroundTasks
+and stove semaphores; a durable queue and distributed stove coordination are
+required before real restaurant use. No real payment or food delivery occurs.
+
 ## Screenshots
 
 These images use invented demo data and show the actual application:
@@ -144,7 +168,7 @@ The browser journey was checked with customer and staff sessions. Desktop (1280p
 
 Passwords are Argon2-hashed; JWTs are signed and expiring. Roles come from trusted server state. Another customer's individual order, cancellation route, and SSE stream return 404. Staff-only actions return 403 to customers. Prices and ownership are computed on the server; public response schemas exclude internal fields. Order cancellation and kitchen claiming use conditional database updates. Browser tokens stay in memory, and login fields are cleared after successful authentication.
 
-This is an educational **single-worker** application. The stove semaphore, SSE notification journal, and background tasks are process-local; they do not coordinate across workers or recover pending jobs after a process crash. SSE reconnects return the latest committed database status. Weather errors use a 30-minute fallback. Payment is simulated; no real charges occur. The staff report refreshes on request. Optional production extensions are documented in `specs.md` and `tasks.md`.
+This is an educational **single-worker** application. The stove semaphore and background tasks are process-local; they do not coordinate across workers or recover pending jobs after a process crash. The SSE notification journal is persisted in SQL and reads committed changes across instances. SSE reconnects return the latest committed database status. Weather errors use a 30-minute fallback. Payment is simulated; no real charges occur. The staff report refreshes on request. Optional production extensions are documented in `specs.md` and `tasks.md`.
 
 ## Credits and course attribution
 

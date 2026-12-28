@@ -223,6 +223,8 @@ async function watch(orderId) {
   watching.add(orderId);
   const controller = new AbortController();
   streams.set(orderId, controller);
+  let terminal = false;
+  const watchToken = token;
   try {
     const response = await fetch(`/orders/${orderId}/events`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
     if (!response.ok) throw new Error(errorText(response.status, await response.json()));
@@ -236,12 +238,23 @@ async function watch(orderId) {
       buffer = messages.pop();          // the last part may be unfinished
       for (const message of messages) {
         const data = message.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
-        if (data) showStatus(JSON.parse(data));
+        if (data) {
+          const update = JSON.parse(data);
+          showStatus(update);
+          terminal = ["delivered", "failed", "cancelled"].includes(update.status);
+        }
       }
     }
   } catch (error) {
     if (error.name !== "AbortError") say(`Live status disconnected: ${error.message}. Refresh orders to reconnect.`, "error");
-  } finally { watching.delete(orderId); streams.delete(orderId); }
+  } finally {
+    watching.delete(orderId); streams.delete(orderId);
+    if (!terminal && !controller.signal.aborted && token && $(`order-${orderId}`)) {
+      setTimeout(() => {
+        if (token === watchToken && $(`order-${orderId}`) && !controller.signal.aborted) watch(orderId);
+      }, 2000);
+    }
+  }
 }
 
 function showStatus(event) {

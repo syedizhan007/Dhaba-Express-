@@ -12,16 +12,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from sqlalchemy import update
+from sqlalchemy import update, func
 from sqlmodel import Session, col, select
 
 from app.config import get_settings
 from app.database import SessionDep, engine
 from app.errors import BadOrder, CannotCancel, OrderNotFound
-from app.models import Dish, Order, OrderItem
+from app.models import Dish, Order, OrderItem, OrderEvent
 from app.schemas import FINAL_STATUSES, OrderCreate, OrderPublic, OrderStatus, StatusEvent
 from app.security import CurrentUser
-from app.status_updates import publish, subscribe, unsubscribe, since
+from app.status_updates import publish
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -58,6 +58,8 @@ def place_order(data: OrderCreate, user: CurrentUser, session: SessionDep) -> Or
                                     line_total=line_total))
         order.total += line_total
     session.add(order)
+    session.flush()
+    session.add(OrderEvent(order_id=order.id, status="placed"))
     session.commit()
     session.refresh(order)
     publish(order.id, "placed")
@@ -85,9 +87,11 @@ def read_order(order: OwnedOrder) -> OrderPublic:
 def cancel_order(order: OwnedOrder, session: SessionDep) -> OrderPublic:
     result = session.execute(update(Order).where(Order.id == order.id, Order.status == "placed")
                              .values(status="cancelled"))
-    session.commit()
     if result.rowcount != 1:
+        session.rollback()
         raise CannotCancel()
+    session.add(OrderEvent(order_id=order.id, status="cancelled"))
+    session.commit()
     session.refresh(order)
     publish(order.id, "cancelled")
     return OrderPublic.model_validate(order)
@@ -108,29 +112,45 @@ def current_status(order_id: int) -> StatusEvent:
         return StatusEvent(order_id=order.id, status=order.status, delivery_minutes=order.delivery_minutes)
 
 
+def status_snapshot(order_id: int) -> tuple[StatusEvent, int]:
+    # Read current state and journal high-water mark in one SQL statement.
+    cursor = select(func.coalesce(func.max(OrderEvent.id), 0)).where(
+        OrderEvent.order_id == order_id).scalar_subquery()
+    with Session(engine) as session:
+        order, position = session.exec(select(Order, cursor).where(Order.id == order_id)).one()
+        return StatusEvent(order_id=order.id, status=order.status,
+                           delivery_minutes=order.delivery_minutes), position
+
+
+def committed_events(order_id: int, position: int) -> list[tuple[int, StatusEvent]]:
+    with Session(engine) as session:
+        rows = session.exec(select(OrderEvent).where(
+            OrderEvent.order_id == order_id, OrderEvent.id > position
+        ).order_by(OrderEvent.id)).all()
+        return [(row.id, StatusEvent(order_id=row.order_id, status=row.status,
+                                     delivery_minutes=row.delivery_minutes)) for row in rows]
+
+
 @router.get("/{order_id}/events", response_class=EventSourceResponse)
-async def order_events(order: OwnedOrder, request: Request) -> AsyncIterable[ServerSentEvent]:
+async def order_events(order: OwnedOrder, request: Request, session: SessionDep) -> AsyncIterable[ServerSentEvent]:
     settings = get_settings()
     order_id = order.id
-    position = subscribe(order_id)
-    try:
-        current = await asyncio.to_thread(current_status, order_id)
-        yield ServerSentEvent(data=current, event="status")
-        if current.status in FINAL_STATUSES:
+    # Do not retain an auth/ownership DB connection for the entire SSE stream.
+    session.close()
+    current, position = await asyncio.to_thread(status_snapshot, order_id)
+    yield ServerSentEvent(data=current, event="status")
+    if current.status in FINAL_STATUSES:
+        return
+    last = current
+    deadline = time.monotonic() + settings.events_max_seconds
+    while time.monotonic() < deadline:
+        if await request.is_disconnected():
             return
-        last = current
-        deadline = time.monotonic() + settings.events_max_seconds
-        while time.monotonic() < deadline:
-            if await request.is_disconnected():
+        for position, event in await asyncio.to_thread(committed_events, order_id, position):
+            if event == last:
+                continue
+            yield ServerSentEvent(data=event, event="status")
+            last = event
+            if event.status in FINAL_STATUSES:
                 return
-            events, position = since(order_id, position)
-            for event in events:
-                if event == last:
-                    continue
-                yield ServerSentEvent(data=event, event="status")
-                last = event
-                if event.status in FINAL_STATUSES:
-                    return
-            await asyncio.sleep(settings.poll_seconds)
-    finally:
-        unsubscribe(order_id)
+        await asyncio.sleep(settings.poll_seconds)

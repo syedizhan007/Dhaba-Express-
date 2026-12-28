@@ -54,6 +54,14 @@ class OrderItem(SQLModel, table=True):
     order: Order | None = Relationship(back_populates="items")
 
 
+class OrderEvent(SQLModel, table=True):
+    """Committed order status history, readable across function instances."""
+    id: int | None = Field(default=None, primary_key=True)
+    order_id: int = Field(foreign_key="order.id", index=True)
+    status: str
+    delivery_minutes: int | None = None
+
+
 # The menu that is saved when the database is empty: Dish(**row) for each row
 MENU = [
     {"name": "Chai", "price": 80},

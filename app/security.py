@@ -15,7 +15,7 @@ from pwdlib import PasswordHash
 from sqlmodel import Session, select
 
 from app.config import get_settings
-from app.database import SessionDep, engine, init_db
+from app.database import SessionDep, engine, init_db, startup_lock
 from app.models import User
 
 log = logging.getLogger(__name__)
@@ -84,6 +84,7 @@ def ensure_staff_account(_: Annotated[None, Depends(init_db, scope="lifespan")])
     """Runs once at start, after init_db (see main.py): create the staff account from .env."""
     settings = get_settings()
     with Session(engine) as session:
+        startup_lock(session)
         if session.exec(select(User).where(User.username == settings.staff_username)).first() is None:
             session.add(User(username=settings.staff_username,
                              password_hash=hash_password(settings.staff_password), role="staff"))
