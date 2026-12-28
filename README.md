@@ -119,27 +119,24 @@ Use invented names and addresses for demonstrations. `.env`, `db/`, logs, caches
 
 Settings also support `WEATHER_URL`, `POLL_SECONDS`, and `EVENTS_MAX_SECONDS`; see `app/config.py`. Production deployments must provide their own secrets through environment settings.
 
-## Vercel deployment preparation
+## Live Vercel deployment
 
-The application has a native FastAPI entrypoint in `app/main.py` and Vercel
-configuration in `vercel.json`. Use a dedicated PostgreSQL database for the
-portfolio demo (a new Supabase project, session-mode pooler with TLS, or equivalent).
-Do not point it at a database used by another application.
+**Live demo:** https://dhaba-express-izhan.vercel.app/  
+**Interactive API docs:** https://dhaba-express-izhan.vercel.app/docs  
+
+The application uses the native FastAPI entrypoint `app/main.py` and `vercel.json`. The dedicated `dhaba-express-db` Neon Free PostgreSQL database is connected through Vercel Marketplace. Local development and course tests continue to use SQLite. Do not point deployment credentials at another application's database.
 
 Set these server-side environment variables in Vercel, without committing values:
 `DATABASE_URL` (PostgreSQL connection string, SSL required), `SECRET_KEY`
 (random 64-character secret), `STAFF_USERNAME`, `STAFF_PASSWORD` (unique strong
 password), `EVENTS_MAX_SECONDS=40`. The database role must own the new tables.
-The app enables row-level security on its PostgreSQL tables; its trusted database
-role is the only intended data path. Never publish database credentials, staff
+The app enables row-level security on PostgreSQL tables; the FastAPI backend's trusted database role is the only intended data path. Never publish database credentials, staff
 credentials, or real customer data. Local SQLite remains the default.
 
 Hosted PostgreSQL claims at most eight orders per kitchen click to bound demo
-execution time. Staff can click again for remaining orders.
+execution time. Staff can click again for remaining orders. On Vercel, logs are streamed to platform logs rather than written to the read-only deployment filesystem.
 
-The live deployment is not verified until database connection, login, order
-placement, staff processing, SSE and reporting have been tested in the hosted
-environment. This course implementation still uses process-local BackgroundTasks
+**Verified on 28 December 2026:** Vercel production deployment `3a24fe1` returned healthy, served HTML/CSS/JS, and passed registration, login, menu filtering, staff-only report authorization, test order placement, staff kitchen start, SSE (`placed → paying → paid → cooking → delivered`), and sales reporting. The synthetic Rs 80 order and all five committed status events were confirmed in Neon PostgreSQL; all five application tables have row-level security enabled. All 75 local tests passed, including the 67 original course tests. The synthetic test order remains in the portfolio demo database. This course implementation still uses process-local BackgroundTasks
 and stove semaphores; a durable queue and distributed stove coordination are
 required before real restaurant use. No real payment or food delivery occurs.
 
