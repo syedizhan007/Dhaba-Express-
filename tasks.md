@@ -1,7 +1,7 @@
 # Dhaba Express Online — Implementation Tasks
 
 **Version:** 1.0
-**Status:** Core implementation and final UI verified; GitHub publication in progress
+**Status:** Core implementation, final UI, and GitHub publication verified
 **References:** specs.md, plan.md, AGENTS.md
 
 Complete sequentially unless dependencies allow safe independent work. Mark a task [x] only after its required evidence passes. Keep failed or blocked tasks unchecked and record the blocker. IDs are stable for progress reports and commits. M0 is a preparation gate, not an additional course milestone.
@@ -162,7 +162,8 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 - [x] S.02 Run full course suite unchanged; record actual count and separate added-test results.
 - [x] S.03 Confirm no real secrets/tokens/database dumps in staged files; review role/ownership protections and public response fields. Staged-file scan and authorization tests passed; only .env.example placeholders were detected.
 - [x] S.04 Verify final UI end-to-end and capture screenshots of one completed order.
-- [ ] S.05 Prepare repository link and explain modules, data flow, security, async behavior and trade-offs without relying on AI during assessment.
+- [x] S.05 Prepare repository link: https://github.com/syedizhan007/Dhaba-Express-. The public main branch contains the application, original tests, documentation, environment example, and five demo screenshots; repository description and all 12 requested topics are visible on GitHub.
+- [ ] S.07 Explain modules, data flow, security, async behavior and trade-offs without relying on AI during assessment (developer presentation remains to be completed).
 - [x] S.06 Record remaining limitations and optional features not implemented.
 
 ## Progress record
