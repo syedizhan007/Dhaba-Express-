@@ -40,6 +40,25 @@ function say(text, kind = "ok") {
   $("message").setAttribute("role", kind === "error" ? "alert" : "status");
 }
 
+function checkoutMessage(text, kind = "ok") {
+  const message = $("checkout-message");
+  message.textContent = text;
+  message.className = kind;
+  message.setAttribute("role", kind === "error" ? "alert" : "status");
+  message.style.color = kind === "error" ? "var(--chilli)" : "var(--ok)";
+}
+
+function validateCredentials(username, password) {
+  const normalized = username.trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(normalized)) {
+    throw new Error("Username must be 3–20 letters, numbers or underscores (no spaces).");
+  }
+  if (password.length < 8 || password.length > 64) {
+    throw new Error("Password must be 8–64 characters.");
+  }
+  return normalized;
+}
+
 function busy(button, active, label) {
   if (!button) return;
   if (active) button.dataset.label = button.textContent;
@@ -60,7 +79,7 @@ function el(tag, attrs = {}, ...children) {
 // ---------- Log in, register, log out ----------
 
 async function login(username, password) {
-  const form = new URLSearchParams({ username, password });  // OAuth2 wants form data
+  const form = new URLSearchParams({ username: validateCredentials(username, password), password });  // OAuth2 wants form data
   const data = await api("/auth/token", { method: "POST", body: form });
   token = data.access_token;
   $("login-form").reset();
@@ -82,7 +101,8 @@ $("register-btn").addEventListener("click", async () => {
   const button = $("register-btn");
   busy(button, true, "Registering…");
   try {
-    await api("/auth/register", { method: "POST", json: { username: f.username.value, password: f.password.value } });
+    const username = validateCredentials(f.username.value, f.password.value);
+    await api("/auth/register", { method: "POST", json: { username, password: f.password.value } });
     await login(f.username.value, f.password.value);
     say("Account created. Welcome!");
   } catch (error) { say(error.message, "error"); }
@@ -95,6 +115,9 @@ function logout() {
   for (const controller of streams.values()) controller.abort();
   streams.clear(); watching.clear();
   cart.clear(); knownDishes.clear(); menu = [];
+  checkoutMessage("");
+  $("order-form").reset();
+  drawCart();
   say("");
   show();
 }
@@ -142,6 +165,12 @@ $("menu-filters").addEventListener("submit", (event) => {
 });
 
 function addToCart(dishId) {
+  if (!cart.has(dishId) && cart.size >= 10) {
+    say("A single order can contain up to 10 different dishes.", "error");
+    checkoutMessage("Remove a dish before adding another (maximum 10 different dishes).", "error");
+    return;
+  }
+  checkoutMessage("");
   cart.set(dishId, Math.min((cart.get(dishId) || 0) + 1, 20));
   drawCart();
 }
@@ -162,25 +191,62 @@ function drawCart() {
   }
   $("cart").replaceChildren(...(rows.length ? rows : [el("li", {}, "Nothing yet. Add dishes from the menu.")]));
   $("cart-total").textContent = total;  // only a preview: the API calculates the real total
+  const placeButton = $("place-order-btn");
+  if (placeButton.textContent !== "Placing…") placeButton.disabled = cart.size === 0;
+  $("checkout-help").textContent = cart.size
+    ? "Verify your cart and enter a fictional delivery address."
+    : "Add at least one dish to enable checkout.";
 }
+
+$("demo-address").addEventListener("click", () => {
+  $("order-form").elements.address.value = "House 12, Street 4, Demo Karachi";
+  $("order-form").elements.address.focus();
+});
 
 $("order-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = event.target.querySelector('button[type="submit"]');
-  busy(button, true, "Placing…");
+  const form = event.target;
+  const button = $("place-order-btn");
+  if (button.disabled) return;
   const items = [...cart].map(([dish_id, quantity]) => ({ dish_id, quantity }));
-  const note = event.target.note.value.trim();
+  const address = form.elements.address.value.trim();
+  const note = form.elements.note.value.trim();
+  if (!items.length || items.length > 10) {
+    checkoutMessage("Add 1–10 different dishes before placing your order.", "error");
+    return;
+  }
+  if (address.length < 10 || address.length > 200) {
+    checkoutMessage("Enter a fictional delivery address of 10–200 characters, or use the sample address.", "error");
+    form.elements.address.focus();
+    return;
+  }
+  if (note.length > 200) {
+    checkoutMessage("Note must be 200 characters or fewer.", "error");
+    return;
+  }
+  checkoutMessage("");
+  busy(button, true, "Placing…");
   try {
     const order = await api("/orders", {
       method: "POST",
-      json: { items, address: event.target.address.value, note: note || null },
+      json: { items, address, note: note || null },
     });
     cart.clear(); drawCart();
-    say(`Order ${order.id} placed: Rs ${order.total}. Watch it below.`);
-    await loadOrders();
-    watch(order.id);
-  } catch (error) { say(error.message, "error"); }
-  finally { busy(button, false); }
+    const placed = `Order ${order.id} placed: Rs ${order.total}. Watch it below.`;
+    checkoutMessage(placed); say(placed);
+    try {
+      await loadOrders();
+      watch(order.id);
+    } catch {
+      checkoutMessage(`Order ${order.id} was placed successfully. Use Refresh below to see its status.`);
+    }
+  } catch (error) {
+    checkoutMessage(error.message, "error");
+    say(error.message, "error");
+  } finally {
+    busy(button, false);
+    drawCart();
+  }
 });
 
 async function loadOrders() {

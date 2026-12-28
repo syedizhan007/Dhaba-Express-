@@ -23,14 +23,14 @@
   <section id="login-box" class="card">
     <h2>Log in or register</h2>
     <form id="login-form">
-      <label>Username <input name="username" autocomplete="username" required></label>
-      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <label>Username <input name="username" autocomplete="username" required maxlength="20" autocapitalize="none" spellcheck="false" placeholder="e.g. demo_user"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="64"></label>
       <div class="row">
         <button type="submit">Log in</button>
         <button type="button" id="register-btn" class="ghost">Register</button>
       </div>
     </form>
-    <p class="hint">Username: 3 to 20 small letters, numbers or _. Password: at least 8 characters.</p>
+    <p class="hint">Username: 3 to 20 small letters, numbers or _. Password: 8 to 64 characters. Already registered? Choose Log in.</p>
   </section>
 
   <!-- Customer view -->
@@ -51,9 +51,12 @@
       <ul id="cart" class="cart"></ul>
       <p class="total">Total: Rs <b id="cart-total">0</b></p>
       <form id="order-form">
-        <label>Address <input name="address" minlength="10" maxlength="200" required placeholder="House 12, Street 4, Gulshan, Karachi"></label>
+        <label>Demo delivery address <input name="address" minlength="10" maxlength="200" required placeholder="House 12, Street 4, Demo Karachi" aria-describedby="address-help"></label>
+        <p class="hint" id="address-help">Enter 10–200 characters, using a fictional address. <button id="demo-address" class="small ghost" type="button">Use sample address</button></p>
         <label>Note (optional) <input name="note" maxlength="200" placeholder="Less spicy please"></label>
-        <button type="submit">Place order</button>
+        <p class="hint" id="checkout-help">Add at least one dish to enable checkout.</p>
+        <p id="checkout-message" role="status" aria-live="polite"></p>
+        <button type="submit" id="place-order-btn" disabled>Place order</button>
       </form>
     </section>
 
@@ -79,6 +82,6 @@
 </main>
 
 <footer class="wrap">Learning project. No real money moves. API docs: <a href="/docs">/docs</a></footer>
-<script src="/app.js"></script>
+<script src="/app.js?v=checkout-2"></script>
 </body>
 </html>
