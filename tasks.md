@@ -143,7 +143,7 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 ## Optional production track
 
 ### D1 — Docker
-- [ ] D1.01 Dockerfile and .dockerignore added with non-root single-worker runtime and health check; await successful CI build before marking verified.
+- [x] D1.01 Dockerfile and .dockerignore added with non-root single-worker runtime and health check; GitHub Actions container build passed on commit `23e6e66`.
 - [ ] D1.02 Smoke-test startup, /health and mounted persistent database. Keep single worker while stove coordination is process-local.
 
 ### D2 — PostgreSQL/Supabase
@@ -154,7 +154,7 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 ### D3 — Refresh tokens and CI
 - [ ] D3.01 Define short-lived access plus rotated/revocable refresh tokens with secure HttpOnly cookie, origin/CSRF protections and hashed refresh storage.
 - [ ] D3.02 Implement refresh/logout, rate limiting and rotation/replay tests.
-- [ ] D3.03 GitHub Actions test/syntax/container workflow and secret scan added; await first successful run. Local `uv audit --locked --ignore-until-fixed GHSA-rr9w-vmjp-9cg9` exited 0 on 2026-12-28; Pillow's ImageMath advisory has no fix and the application does not import that module.
+- [x] D3.03 GitHub Actions test/syntax/container workflow, secret scan, and scoped dependency audit passed on commit `23e6e66` (run 52270681837). Pillow's ImageMath advisory has no fix and the application does not import that module.
 
 ## Final submission checklist
 
@@ -178,6 +178,6 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 | M5 | Verified | 2026-12-28: milestone suite plus prior suites, exit 0, 50 passed |
 | M6 | Verified | 2026-12-28: milestone suite plus prior suites, exit 0, 61 passed |
 | M7 | Verified | 2026-12-28 final rerun: original seven test files, exit 0, 67 passed/0 failed/0 skipped; full `uv run pytest -q -p no:cacheprovider`, exit 0, 73 passed/0 failed/0 skipped (6 added). Original test files byte-match the course ZIP. `node --check app/static/app.js`, exit 0; `uv run python -m compileall -q app`, exit 0. Browser: desktop 1280px, tablet 768px, mobile 390px; no horizontal overflow. Form labels present, keyboard focus visible, errors announced, spicy badge contrast 5.24:1. Customer order Rs 430 delivered by SSE; staff report showed Rs 430 revenue. Screenshots saved in `submission/screenshots/`. |
-| Optional extensions | Local verified, hosted pending | 2026-12-28: `uv sync --frozen --group dev`, exit 0; `uv run pytest -q -p no:cacheprovider`, exit 0, 87 passed/0 failed/0 skipped (67 unchanged original + 20 separate tests); original two-stove test passed 12 consecutive focused runs; `node --check app/static/app.js` and `uv run python -m compileall -q app`, exit 0. Hosted workflow and CI/container build still require verification after push. |
+| Optional extensions | Local and CI verified; hosted staff workflow pending | 2026-12-28: `uv sync --frozen --group dev`, exit 0; `uv run pytest -q -p no:cacheprovider`, exit 0, 87 passed/0 failed/0 skipped (67 unchanged original + 20 separate tests); original two-stove test passed 12 consecutive focused runs; `node --check app/static/app.js` and `uv run python -m compileall -q app`, exit 0. GitHub Actions run 52270681837 passed 87 tests, secret scan, syntax, audit, and Docker build. Vercel deployment for `23e6e66` is Ready. Live synthetic customer registration, login, menu filtering, order placement, chat, SSE initial event, authorization denials, and own-order cancellation passed. Live MCP tool listing and calls passed. Local staff menu, chat, and kitchen start passed; new hosted staff/photo flows need staff sign-in to verify. |
 
 When recording progress, include date, command, exit code, total passed/failed/skipped, and relevant unresolved blockers. Check off only the tasks whose evidence is available.

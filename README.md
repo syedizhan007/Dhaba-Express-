@@ -181,7 +181,9 @@ These images use invented demo data and show the actual application:
 uv run pytest -q -p no:cacheprovider
 ```
 
-Latest local verification on **2026-12-28**: **87 passed, 0 failed, 0 skipped**. This includes **67 unchanged original course tests** and **20 separate extension/deployment tests**. The intermittent two-stove test also passed 12 consecutive focused runs after the status-write optimization. All seven original test files were previously byte-compared with the supplied course ZIP and matched. `node --check app/static/app.js` and `uv run python -m compileall -q app` passed.
+Latest local verification on **2026-12-28**: **87 passed, 0 failed, 0 skipped**. This includes **67 unchanged original course tests** and **20 separate extension/deployment tests**. The intermittent two-stove test also passed 12 consecutive focused runs after the status-write optimization. All seven original test files were previously byte-compared with the supplied course ZIP and matched. `node --check app/static/app.js` and `uv run python -m compileall -q app` passed. [GitHub Actions run 52270681837](https://github.com/syedizhan007/Dhaba-Express-/actions/runs/52270681837) passed the same 87 tests, secret scan, syntax checks, scoped dependency audit, and Docker build.
+
+The Vercel production deployment for commit `23e6e66` is Ready at [the live demo](https://dhaba-express-izhan.vercel.app/). A fictional customer account completed registration, login, menu filtering, order placement, order-room messaging, an authenticated SSE initial event, and cancellation of its own demo order. Customer access to staff menu and sales routes returned 403. The public MCP endpoint successfully listed and called its read-only menu tools. Staff menu editing, chat, and kitchen start were verified locally; the new hosted staff/photo workflow has not yet been checked with a production staff sign-in.
 
 The browser journey was checked with customer and staff sessions. Desktop (1280px), tablet (768px), and mobile (390px) screens had no horizontal overflow. Form labels, keyboard focus, live errors, and contrast were checked. The spicy badge measured 5.24:1 after correction.
 
