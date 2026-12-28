@@ -7,6 +7,7 @@ We never send these straight to the user: schemas.py decides what goes out.
 from datetime import UTC, datetime
 
 from sqlmodel import Field, Relationship, SQLModel
+from sqlalchemy import LargeBinary
 
 
 def now() -> datetime:
@@ -21,12 +22,25 @@ class User(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class LoginAttempt(SQLModel, table=True):
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    failures: int = 0
+    locked_until: datetime | None = None
+
+
 class Dish(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True)
     price: int  # in rupees
     spicy: bool = False
     available: bool = True
+
+
+class DishPhoto(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    dish_id: int = Field(foreign_key="dish.id", unique=True, index=True)
+    content_type: str
+    content: bytes = Field(sa_type=LargeBinary)
 
 
 class Order(SQLModel, table=True):
@@ -60,6 +74,15 @@ class OrderEvent(SQLModel, table=True):
     order_id: int = Field(foreign_key="order.id", index=True)
     status: str
     delivery_minutes: int | None = None
+
+
+class OrderChatMessage(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    order_id: int = Field(foreign_key="order.id", index=True)
+    user_id: int = Field(foreign_key="user.id")
+    sender_role: str
+    body: str
+    created_at: datetime = Field(default_factory=now)
 
 
 # The menu that is saved when the database is empty: Dish(**row) for each row

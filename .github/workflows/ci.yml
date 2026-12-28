@@ -1,0 +1,42 @@
+name: Verify Dhaba Express
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:///./db/ci.db
+      SECRET_KEY: ci-only-placeholder-secret-key-0123456789abcdef
+      STAFF_USERNAME: owner
+      STAFF_PASSWORD: ci-only-staff-password
+      PAYMENT_FAIL_RATE: "0"
+      PAYMENT_MAX_DELAY: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan committed secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install locked dependencies
+        run: uv sync --frozen --group dev
+      - name: Run all course and extension tests
+        run: uv run pytest -q -p no:cacheprovider
+      - name: Check Python and browser syntax
+        run: |
+          uv run python -m compileall -q app
+          node --check app/static/app.js
+      - name: Audit locked dependencies
+        # Pillow's ImageMath advisory has no fix; this app never imports ImageMath.
+        run: uv audit --locked --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+      - name: Build optional local container
+        run: docker build -t dhaba-express:ci .

@@ -61,12 +61,14 @@ def claim_waiting_orders() -> list[tuple[int, int]]:
 def set_status(order_id: int, status: str, minutes: int | None = None) -> None:
     """READY. Save the new status of one order (and the delivery time, if given)."""
     with Session(engine) as session:
-        order = session.get(Order, order_id)
-        order.status = status
+        values = {"status": status}
         if minutes is not None:
-            order.delivery_minutes = minutes
-        session.add(order)
-        session.add(OrderEvent(order_id=order_id, status=status, delivery_minutes=order.delivery_minutes))
+            values["delivery_minutes"] = minutes
+        row = session.execute(update(Order).where(Order.id == order_id)
+                              .values(**values).returning(Order.delivery_minutes)).first()
+        if row is None:
+            raise ValueError(f"Order {order_id} does not exist")
+        session.add(OrderEvent(order_id=order_id, status=status, delivery_minutes=row.delivery_minutes))
         session.commit()
     log.info("Order %d: %s", order_id, status)
     publish(order_id, status, minutes)

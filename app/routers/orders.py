@@ -18,8 +18,9 @@ from sqlmodel import Session, col, select
 from app.config import get_settings
 from app.database import SessionDep, engine
 from app.errors import BadOrder, CannotCancel, OrderNotFound
-from app.models import Dish, Order, OrderItem, OrderEvent
-from app.schemas import FINAL_STATUSES, OrderCreate, OrderPublic, OrderStatus, StatusEvent
+from app.models import Dish, Order, OrderItem, OrderEvent, OrderChatMessage
+from app.schemas import (FINAL_STATUSES, ChatMessageIn, ChatMessagePublic, OrderCreate,
+                         OrderPublic, OrderStatus, StatusEvent)
 from app.security import CurrentUser
 from app.status_updates import publish
 
@@ -81,6 +82,25 @@ def list_orders(user: CurrentUser, session: SessionDep, status: OrderStatus | No
 @router.get("/{order_id}")
 def read_order(order: OwnedOrder) -> OrderPublic:
     return OrderPublic.model_validate(order)
+
+
+@router.get("/{order_id}/chat", response_model=list[ChatMessagePublic])
+def list_chat(order: OwnedOrder, session: SessionDep,
+              after: Annotated[int, Query(ge=0)] = 0):
+    return session.exec(select(OrderChatMessage).where(
+        OrderChatMessage.order_id == order.id, OrderChatMessage.id > after
+    ).order_by(OrderChatMessage.id).limit(50)).all()
+
+
+@router.post("/{order_id}/chat", status_code=201, response_model=ChatMessagePublic)
+def send_chat(order: OwnedOrder, user: CurrentUser, session: SessionDep,
+              data: ChatMessageIn):
+    message = OrderChatMessage(order_id=order.id, user_id=user.id,
+                               sender_role=user.role, body=data.body)
+    session.add(message)
+    session.commit()
+    session.refresh(message)
+    return message
 
 
 @router.post("/{order_id}/cancel")

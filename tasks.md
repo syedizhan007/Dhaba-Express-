@@ -77,7 +77,7 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 - [x] M5.04 Implement GET /orders for caller's own orders, ordered newest first with stable ID tie-break, status/limit/offset.
 - [x] M5.05 Implement GET /orders/{order_id} using ownership dependency and response model.
 - [x] M5.06 Implement POST /orders/{order_id}/cancel: ownership check and atomic placed-only state update; 409 for other states.
-- [ ] M5.07 Test spoofed prices, duplicate items, missing dishes, cross-user reads/cancels and persistence/transaction rollback.
+- [x] M5.07 Test spoofed prices, duplicate items, missing dishes, cross-user reads/cancels and persistence/transaction rollback. Original tests cover the first cases; the separate rollback test verifies no partial rows remain.
 - [x] M5.08 Run original M5 and prior suites; record results.
 
 ## M6 — Payment, weather and kitchen orchestration
@@ -116,34 +116,34 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 ## Optional bonus tasks — only once M1–M7 pass
 
 ### B1 — Staff menu management
-- [ ] B1.01 Specify and implement staff-only list/create/patch routes and public/staff schemas without breaking fixed route precedence.
-- [ ] B1.02 Enforce duplicate-name conflict, validation and partial-update behavior; verify unavailable dishes hidden publicly.
-- [ ] B1.03 Connect staff menu-management UI and add authorization/CRUD tests.
+- [x] B1.01 Add staff-only GET/POST `/staff/menu` and PATCH `/staff/menu/{dish_id}` with separate staff schemas.
+- [x] B1.02 Enforce case-insensitive duplicate-name conflict, validation and partial updates; unavailable dishes remain hidden publicly.
+- [x] B1.03 Connect staff menu editor and verify authorization/CRUD with separate tests.
 
 ### B2 — Dish photo uploads (after B1)
-- [ ] B2.01 Validate supported image content/type, maximum file size (document a chosen limit), UUID-safe names and upload path confinement.
-- [ ] B2.02 Persist image reference and connect uploader/preview; use safe serving; prevent executable uploads and traversal.
-- [ ] B2.03 Test valid image, wrong type/content, oversize, unauthorized access and traversal filename.
+- [x] B2.01 Validate JPEG/PNG/WebP content/type, 1 MB size and 2000-pixel dimensions; generate UUID identifiers and ignore client filenames. SQL storage has no upload path.
+- [x] B2.02 Persist re-encoded photos in SQL and connect the staff uploader/public preview with safe image headers.
+- [x] B2.03 Test valid image, wrong type/content, oversize, unauthorized access and traversal filename.
 
 ### B3 — Account lockout
-- [ ] B3.01 Implement five failed password attempts followed by a one-minute lock, generic error response and expiry/reset behavior.
-- [ ] B3.02 Combine with rate limiting and dummy hash behavior so differences do not unnecessarily expose valid usernames.
-- [ ] B3.03 Test threshold, expiry, reset and generic failure behavior.
+- [x] B3.01 Persist five failed password attempts followed by a one-minute lock, generic error response and expiry/reset behavior.
+- [x] B3.02 Per-account attempts are limited through the database lockout; unknown names use a dummy hash and the same generic response. IP-wide limiting remains deferred.
+- [x] B3.03 Test threshold, expiry, reset and generic failure behavior.
 
-### B4 — WebSocket chat
-- [ ] B4.01 Define order-room contract; authenticate securely and authorize owner/staff before accepting messages.
-- [ ] B4.02 Validate messages, isolate rooms, clean up connections; never leak another order's chat.
-- [ ] B4.03 Connect UI and test unauthorized, cross-room and disconnect cases.
+### B4 — Order-room chat compatible with serverless hosting
+- [x] B4.01 Define authenticated GET/POST order-room messages; authorize owner/staff before reads or writes.
+- [x] B4.02 Validate messages and isolate rooms in SQL; no persistent socket or in-memory room state.
+- [x] B4.03 Connect UI with short polling and test unauthorized/cross-room access. WebSocket transport is deferred.
 
 ### B5 — MCP read-only tools
-- [ ] B5.01 Verify installed FastAPI-compatible MCP support; document public tool schema and permissions.
-- [ ] B5.02 Expose read-only available menu and price tools, with no cost price, users, orders or secrets.
-- [ ] B5.03 Test tool schema, filtering and privacy. Do not assume REST middleware secures MCP tools.
+- [x] B5.01 Verify MCP Python SDK 2.4.1 mounted on FastAPI with stateless JSON Streamable HTTP; document public tools.
+- [x] B5.02 Expose read-only available menu and price tools, with no cost price, users, orders or secrets.
+- [x] B5.03 Test tool listing, filtering and privacy independently of REST middleware.
 
 ## Optional production track
 
 ### D1 — Docker
-- [ ] D1.01 Create reproducible container and .dockerignore; use non-root runtime, health check and no baked-in secrets.
+- [ ] D1.01 Dockerfile and .dockerignore added with non-root single-worker runtime and health check; await successful CI build before marking verified.
 - [ ] D1.02 Smoke-test startup, /health and mounted persistent database. Keep single worker while stove coordination is process-local.
 
 ### D2 — PostgreSQL/Supabase
@@ -154,7 +154,7 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 ### D3 — Refresh tokens and CI
 - [ ] D3.01 Define short-lived access plus rotated/revocable refresh tokens with secure HttpOnly cookie, origin/CSRF protections and hashed refresh storage.
 - [ ] D3.02 Implement refresh/logout, rate limiting and rotation/replay tests.
-- [ ] D3.03 Add CI for tests, configured lint/static checks and secret/dependency audit; record findings.
+- [ ] D3.03 GitHub Actions test/syntax/container workflow and secret scan added; await first successful run. Local `uv audit --locked --ignore-until-fixed GHSA-rr9w-vmjp-9cg9` exited 0 on 2026-12-28; Pillow's ImageMath advisory has no fix and the application does not import that module.
 
 ## Final submission checklist
 
@@ -178,5 +178,6 @@ Complete sequentially unless dependencies allow safe independent work. Mark a ta
 | M5 | Verified | 2026-12-28: milestone suite plus prior suites, exit 0, 50 passed |
 | M6 | Verified | 2026-12-28: milestone suite plus prior suites, exit 0, 61 passed |
 | M7 | Verified | 2026-12-28 final rerun: original seven test files, exit 0, 67 passed/0 failed/0 skipped; full `uv run pytest -q -p no:cacheprovider`, exit 0, 73 passed/0 failed/0 skipped (6 added). Original test files byte-match the course ZIP. `node --check app/static/app.js`, exit 0; `uv run python -m compileall -q app`, exit 0. Browser: desktop 1280px, tablet 768px, mobile 390px; no horizontal overflow. Form labels present, keyboard focus visible, errors announced, spicy badge contrast 5.24:1. Customer order Rs 430 delivered by SSE; staff report showed Rs 430 revenue. Screenshots saved in `submission/screenshots/`. |
+| Optional extensions | Local verified, hosted pending | 2026-12-28: `uv sync --frozen --group dev`, exit 0; `uv run pytest -q -p no:cacheprovider`, exit 0, 87 passed/0 failed/0 skipped (67 unchanged original + 20 separate tests); original two-stove test passed 12 consecutive focused runs; `node --check app/static/app.js` and `uv run python -m compileall -q app`, exit 0. Hosted workflow and CI/container build still require verification after push. |
 
 When recording progress, include date, command, exit code, total passed/failed/skipped, and relevant unresolved blockers. Check off only the tasks whose evidence is available.

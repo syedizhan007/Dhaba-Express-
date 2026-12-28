@@ -13,10 +13,12 @@ from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlmodel import Session, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import get_settings
 from app.database import SessionDep, engine, init_db, startup_lock
-from app.models import User
+from app.models import LoginAttempt, User
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +43,47 @@ def authenticate(session: Session, username: str, password: str) -> User | None:
         verify_password(password, DUMMY_HASH)
         return None
     return user if verify_password(password, user.password_hash) else None
+
+
+def lockout_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def authenticate_with_lockout(session: Session, username: str, password: str) -> User | None:
+    """Persistent five-failure, one-minute account lock; unknown names verify a dummy hash."""
+    normalized = username.strip().lower()
+    user = session.exec(select(User).where(User.username == normalized)).first()
+    if user is None:
+        verify_password(password, DUMMY_HASH)
+        return None
+    valid_password = verify_password(password, user.password_hash)
+    dialect = session.bind.dialect.name
+    insert = pg_insert if dialect == "postgresql" else sqlite_insert
+    session.execute(insert(LoginAttempt).values(user_id=user.id).on_conflict_do_nothing())
+    attempt = session.exec(select(LoginAttempt).where(LoginAttempt.user_id == user.id)
+                           .with_for_update()).one()
+    current = lockout_now()
+    locked_until = attempt.locked_until
+    if locked_until is not None and locked_until.tzinfo is None:
+        locked_until = locked_until.replace(tzinfo=UTC)
+    if locked_until is not None and current < locked_until:
+        session.commit()
+        return None
+    if locked_until is not None:
+        attempt.failures = 0
+        attempt.locked_until = None
+    if valid_password:
+        attempt.failures = 0
+        attempt.locked_until = None
+        session.add(attempt)
+        session.commit()
+        return user
+    attempt.failures += 1
+    if attempt.failures >= 5:
+        attempt.locked_until = current + timedelta(minutes=1)
+    session.add(attempt)
+    session.commit()
+    return None
 
 
 def create_access_token(username: str, minutes: int | None = None) -> str:

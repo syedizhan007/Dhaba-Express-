@@ -53,6 +53,36 @@ class DishPublic(BaseModel):
     spicy: bool
 
 
+class DishStaff(DishPublic):
+    available: bool
+
+
+class DishCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=2, max_length=80)]
+    price: Annotated[int, Field(ge=1, le=100000)]
+    spicy: bool = False
+    available: bool = True
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class DishPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str | None, Field(min_length=2, max_length=80)] = None
+    price: Annotated[int | None, Field(ge=1, le=100000)] = None
+    spicy: bool | None = None
+    available: bool | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
 class MenuFilter(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_price: Annotated[int | None, Field(ge=1)] = None
@@ -116,6 +146,25 @@ class StatusEvent(BaseModel):
     order_id: int
     status: OrderStatus
     delivery_minutes: int | None = None
+
+
+class ChatMessageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: Annotated[str, Field(min_length=1, max_length=500)]
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def trim_body(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class ChatMessagePublic(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    order_id: int
+    sender_role: str
+    body: str
+    created_at: datetime
 
 
 # ---------- Kitchen and reports ----------

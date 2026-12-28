@@ -9,6 +9,10 @@ const knownDishes = new Map();
 const cart = new Map(); // dish_id -> quantity
 const watching = new Set();
 const streams = new Map();
+let chatRoomId = null;
+let chatCursor = 0;
+let chatTimer = null;
+let chatLoading = false;
 
 // ---------- Talking to the API ----------
 
@@ -110,11 +114,14 @@ $("register-btn").addEventListener("click", async () => {
 });
 
 function logout() {
+  closeChat();
   token = null; me = null;
   $("login-form").reset();
   for (const controller of streams.values()) controller.abort();
   streams.clear(); watching.clear();
   cart.clear(); knownDishes.clear(); menu = [];
+  staffDishes = [];
+  clearStaffDish();
   checkoutMessage("");
   $("order-form").reset();
   drawCart();
@@ -137,7 +144,7 @@ function show() {
 async function start() {
   me = await api("/auth/me");
   show();
-  if (me.role === "staff") { await loadReport(); }
+  if (me.role === "staff") { await loadReport(); await loadStaffMenu(); }
   else { await loadMenu(); await loadOrders(); }
 }
 
@@ -151,6 +158,8 @@ async function loadMenu() {
   menu = await api(`/menu${params.size ? `?${params}` : ""}`);
   for (const dish of menu) knownDishes.set(dish.id, dish);
   $("menu").replaceChildren(...menu.map((dish) => el("div", { class: "dish" },
+    el("img", { class: "dish-photo", src: `/menu/${dish.id}/photo`, alt: "",
+      onerror: (event) => event.currentTarget.remove() }),
     el("span", { class: "name" }, dish.name),
     el("span", {}, `Rs ${dish.price} `, dish.spicy ? el("span", { class: "tag spicy" }, "spicy") : ""),
     el("button", { class: "small", "aria-label": `Add ${dish.name} to cart`, onclick: () => addToCart(dish.id) }, "Add"),
@@ -270,6 +279,8 @@ function drawOrder(order) {
     el("div", {}, items),
     el("div", { class: "hint minutes" }, order.delivery_minutes ? `Delivery in about ${order.delivery_minutes} minutes` : ""),
     cancel,
+    el("button", { class: "small ghost", "aria-label": `Open chat for order ${order.id}`,
+      onclick: () => openChat(order.id) }, "Chat"),
   );
 }
 
@@ -333,7 +344,159 @@ function showStatus(event) {
   if (event.delivery_minutes) row.querySelector(".minutes").textContent = `Delivery in about ${event.delivery_minutes} minutes`;
 }
 
+// ---------- Order-room messages ----------
+
+function closeChat() {
+  if (chatTimer) clearInterval(chatTimer);
+  chatTimer = null;
+  chatRoomId = null;
+  chatCursor = 0;
+  $("chat-room").hidden = true;
+  $("chat-messages").replaceChildren();
+}
+
+$("chat-close").addEventListener("click", closeChat);
+
+function appendChat(messages) {
+  for (const message of messages) {
+    $("chat-messages").append(el("li", {},
+      el("b", {}, message.sender_role === "staff" ? "Staff" : "Customer"),
+      el("div", {}, message.body)));
+    chatCursor = Math.max(chatCursor, message.id);
+  }
+}
+
+async function loadChat() {
+  if (!chatRoomId || chatLoading) return;
+  const room = chatRoomId;
+  chatLoading = true;
+  try {
+    const messages = await api(`/orders/${room}/chat?after=${chatCursor}`);
+    if (room === chatRoomId) appendChat(messages);
+  } catch (error) { if (room === chatRoomId) $("chat-message").textContent = error.message; }
+  finally { chatLoading = false; }
+}
+
+async function openChat(orderId) {
+  closeChat();
+  $("chat-message").textContent = "Loading messages…";
+  try {
+    const messages = await api(`/orders/${orderId}/chat`);
+    chatRoomId = orderId;
+    $("chat-title").textContent = `Order ${orderId} room`;
+    $("chat-room").hidden = false;
+    $("chat-message").textContent = "Messages are visible to this customer and staff.";
+    appendChat(messages);
+    chatTimer = setInterval(loadChat, 3000);
+    $("chat-form").elements.body.focus();
+  } catch (error) { say(error.message, "error"); }
+}
+
+$("staff-chat-open").addEventListener("submit", (event) => {
+  event.preventDefault();
+  openChat(Number(event.target.elements.order_id.value));
+});
+
+$("chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!chatRoomId) return;
+  const input = event.target.elements.body;
+  const body = input.value.trim();
+  if (!body) return;
+  const button = event.target.querySelector('button[type="submit"]');
+  busy(button, true, "Sending…");
+  try {
+    await api(`/orders/${chatRoomId}/chat`, { method: "POST", json: { body } });
+    input.value = "";
+    $("chat-message").textContent = "Message sent.";
+    await loadChat();
+  } catch (error) { $("chat-message").textContent = error.message; }
+  finally { busy(button, false); }
+});
+
 // ---------- Staff: kitchen and report ----------
+
+let staffDishes = [];
+
+function menuNotice(text, error = false) {
+  const target = $("staff-menu-message");
+  target.textContent = text;
+  target.className = error ? "error" : "ok";
+  target.setAttribute("role", error ? "alert" : "status");
+}
+
+function clearStaffDish() {
+  $("staff-menu-form").reset();
+  $("staff-menu-form").elements.dish_id.value = "";
+  $("staff-menu-save").textContent = "Add dish";
+  $("staff-photo-form").hidden = true;
+  $("staff-photo-form").reset();
+}
+
+$("staff-menu-clear").addEventListener("click", clearStaffDish);
+$("staff-menu-refresh").addEventListener("click", () => loadStaffMenu().catch((e) => menuNotice(e.message, true)));
+
+async function loadStaffMenu() {
+  $("staff-menu-list").textContent = "Loading dishes…";
+  staffDishes = await api("/staff/menu");
+  const rows = staffDishes.map((dish) => el("div", { class: "dish" },
+    ...(dish.available ? [el("img", { class: "dish-photo", src: `/menu/${dish.id}/photo`, alt: "",
+      onerror: (event) => event.currentTarget.remove() })] : []),
+    el("b", {}, dish.name),
+    el("span", {}, `Rs ${dish.price} · ${dish.spicy ? "spicy" : "mild"} · ${dish.available ? "available" : "sold out"}`),
+    el("button", { type: "button", class: "small ghost", "aria-label": `Edit ${dish.name}`,
+      onclick: () => {
+        const form = $("staff-menu-form").elements;
+        form.dish_id.value = dish.id;
+        form.name.value = dish.name;
+        form.price.value = dish.price;
+        form.spicy.checked = dish.spicy;
+        form.available.checked = dish.available;
+        $("staff-menu-save").textContent = "Save changes";
+        $("staff-photo-form").hidden = false;
+        form.name.focus();
+      } }, "Edit")));
+  $("staff-menu-list").replaceChildren(...rows);
+  if (!rows.length) $("staff-menu-list").textContent = "No dishes yet.";
+}
+
+$("staff-menu-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target.elements;
+  const id = form.dish_id.value;
+  const payload = { name: form.name.value.trim(), price: Number(form.price.value),
+    spicy: form.spicy.checked, available: form.available.checked };
+  const button = $("staff-menu-save");
+  busy(button, true, "Saving…");
+  try {
+    await api(id ? `/staff/menu/${id}` : "/staff/menu", {
+      method: id ? "PATCH" : "POST", json: payload });
+    menuNotice(id ? "Dish updated." : "Dish added.");
+    clearStaffDish();
+    await loadStaffMenu();
+  } catch (error) { menuNotice(error.message, true); }
+  finally {
+    busy(button, false);
+    if (!form.dish_id.value) button.textContent = "Add dish";
+  }
+});
+
+$("staff-photo-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const dishId = $("staff-menu-form").elements.dish_id.value;
+  const file = $("staff-photo").files[0];
+  if (!dishId || !file) return;
+  if (file.size > 1_000_000) { menuNotice("Photo must be 1 MB or less.", true); return; }
+  const button = event.target.querySelector('button[type="submit"]');
+  busy(button, true, "Uploading…");
+  try {
+    const data = new FormData(); data.append("file", file);
+    await api(`/staff/menu/${dishId}/photo`, { method: "POST", body: data });
+    menuNotice("Photo uploaded.");
+    await loadStaffMenu();
+  } catch (error) { menuNotice(error.message, true); }
+  finally { busy(button, false); }
+});
 
 $("cook-btn").addEventListener("click", async () => {
   const button = $("cook-btn");

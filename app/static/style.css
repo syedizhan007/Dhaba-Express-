@@ -13,6 +13,11 @@ h2 { margin: 0 0 12px; font-size: 1.2rem; }
 main { padding-top: 20px; }
 .card { background: #fff; border: 1px solid var(--sand); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
 label { display: block; margin-bottom: 10px; font-weight: 600; }
+.check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.check input { width: auto; margin: 0; }
+#staff-menu-list { margin-top: 14px; }
+#staff-menu-message.error { color: var(--chilli); }
+.dish-photo { width: 100%; height: 110px; object-fit: cover; border-radius: 6px; }
 input { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; font: inherit; border: 1px solid #C9BFA8; border-radius: 8px; }
 select { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; font: inherit; border: 1px solid #C9BFA8; border-radius: 8px; background: white; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }

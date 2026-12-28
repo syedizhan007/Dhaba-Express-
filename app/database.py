@@ -46,6 +46,7 @@ def init_db() -> None:
     with engine.begin() as connection:
         startup_lock(connection)
         SQLModel.metadata.create_all(connection)
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_dish_name_ci ON dish (lower(name))"))
         if engine.dialect.name == "postgresql":
             # Supabase exposes public tables through its data API by default.
             # Owner-only access: no anonymous/customer SQL access. FastAPI owns auth.

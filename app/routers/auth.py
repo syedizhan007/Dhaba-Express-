@@ -14,7 +14,7 @@ from app.database import SessionDep
 from app.errors import UsernameTaken
 from app.models import User
 from app.schemas import Token, UserCreate, UserPublic
-from app.security import CurrentUser, authenticate, create_access_token, hash_password
+from app.security import CurrentUser, authenticate_with_lockout, create_access_token, hash_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -36,7 +36,7 @@ def register(data: UserCreate, session: SessionDep) -> UserPublic:
 
 @router.post("/token")
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep) -> Token:
-    user = authenticate(session, form.username, form.password)
+    user = authenticate_with_lockout(session, form.username, form.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Incorrect username or password",
                             headers={"WWW-Authenticate": "Bearer"})

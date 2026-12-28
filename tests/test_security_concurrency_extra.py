@@ -123,3 +123,17 @@ def test_concurrent_claim_and_cancel_have_one_winner(client):
     status = client.get(f"/orders/{order_id}", headers=sara).json()["status"]
     assert (outcomes["cancel"], outcomes["claimed"], status) in [
         (200, [], "cancelled"), (409, [(order_id, 80)], "paying")]
+
+
+def test_rejected_order_does_not_save_partial_items(client):
+    from sqlmodel import Session, select
+    from app.database import engine
+    from app.models import Order, OrderItem
+
+    sara = signup(client, "rollback_customer")
+    body = {"items": [{"dish_id": 1}, {"dish_id": 999}],
+            "address": "House 12, Demo Karachi"}
+    assert client.post("/orders", headers=sara, json=body).status_code == 400
+    with Session(engine) as session:
+        assert session.exec(select(Order)).all() == []
+        assert session.exec(select(OrderItem)).all() == []
