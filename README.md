@@ -124,7 +124,7 @@ Settings also support `WEATHER_URL`, `POLL_SECONDS`, and `EVENTS_MAX_SECONDS`; s
 **Live demo:** https://dhaba-express-izhan.vercel.app/  
 **Interactive API docs:** https://dhaba-express-izhan.vercel.app/docs  
 
-The application uses the native FastAPI entrypoint `app/main.py` and `vercel.json`. The dedicated `dhaba-express-db` Neon Free PostgreSQL database is connected through Vercel Marketplace. Local development and course tests continue to use SQLite. Do not point deployment credentials at another application's database.
+The application uses the native FastAPI entrypoint `app/main.py` and `vercel.json`. The dedicated `dhaba-express-db` Neon Free PostgreSQL database is connected through Vercel Marketplace. Local development and course tests continue to use SQLite. The GitHub repository is connected to the Vercel project for automatic deployments. Do not point deployment credentials at another application's database.
 
 Set these server-side environment variables in Vercel, without committing values:
 `DATABASE_URL` (PostgreSQL connection string, SSL required), `SECRET_KEY`
